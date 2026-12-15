@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" manifest="clock.appcache">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -187,6 +187,10 @@ function hijri(date) {
 var WCODES = { 0: "صحو", 1: "صحو غالباً", 2: "غائم جزئياً", 3: "غائم", 45: "ضباب", 48: "ضباب",
   51: "رذاذ", 53: "رذاذ", 55: "رذاذ", 61: "مطر خفيف", 63: "مطر", 65: "مطر غزير",
   80: "زخات مطر", 81: "زخات مطر", 82: "زخات قوية", 95: "عاصفة رعدية", 96: "عاصفة رعدية", 99: "عاصفة رعدية" };
+function showWeather(w) {
+  $("wnow").innerHTML = w.now; $("wdesc").innerHTML = w.desc; $("whl").innerHTML = w.hl;
+}
+try { var lw = localStorage.getItem("lastWeather"); if (lw) showWeather(JSON.parse(lw)); } catch (e) {}
 function loadWeather() {
   var url = "https://api.open-meteo.com/v1/forecast?latitude=" + CONFIG.lat + "&longitude=" + CONFIG.lng +
     "&current_weather=true&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FKuwait&forecast_days=1";
@@ -198,16 +202,24 @@ function loadWeather() {
       if (x.status !== 200) return;
       try {
         var j = JSON.parse(x.responseText), cw = j.current_weather;
-        $("wnow").innerHTML = Math.round(cw.temperature) + "°";
-        $("wdesc").innerHTML = (WCODES[cw.weathercode] || "") + " · رياح " + Math.round(cw.windspeed) + " كم/س";
-        $("whl").innerHTML = "↑ " + Math.round(j.daily.temperature_2m_max[0]) + "°   ↓ " + Math.round(j.daily.temperature_2m_min[0]) + "°";
+        var w = { now: Math.round(cw.temperature) + "°",
+          desc: (WCODES[cw.weathercode] || "") + " · رياح " + Math.round(cw.windspeed) + " كم/س",
+          hl: "↑ " + Math.round(j.daily.temperature_2m_max[0]) + "°   ↓ " + Math.round(j.daily.temperature_2m_min[0]) + "°" };
+        showWeather(w);
+        try { localStorage.setItem("lastWeather", JSON.stringify(w)); } catch (e) {}
       } catch (e) {}
     };
     x.send();
   } catch (e) {}
 }
 
-/* ---------- الأذان ---------- */
+/* ---------- الأذان ----------
+   يستخدم Web Audio عشان الصوت يشتغل من الذاكرة المحفوظة بدون إنترنت،
+   ولو ما توفر يرجع لطريقة Audio العادية. */
+var AC = window.AudioContext || window.webkitAudioContext;
+var ctx = null;
+try { if (AC) ctx = new AC(); } catch (e) { ctx = null; }
+var buf = null, src = null;
 var audio = new Audio(CONFIG.adhanFile);
 audio.preload = "auto";
 var usedFallback = false;
@@ -216,8 +228,37 @@ audio.onerror = function () {
   usedFallback = true;
   audio.src = CONFIG.fallbackFile; audio.load();
 };
+function loadBuf(url, cb) {
+  if (!ctx) { cb(null); return; }
+  try {
+    var x = new XMLHttpRequest();
+    x.open("GET", url, true);
+    x.responseType = "arraybuffer";
+    x.onload = function () {
+      if ((x.status === 200 || x.status === 0) && x.response && x.response.byteLength > 1000) {
+        try { ctx.decodeAudioData(x.response, function (b) { cb(b); }, function () { cb(null); }); }
+        catch (e) { cb(null); }
+      } else { cb(null); }
+    };
+    x.onerror = function () { cb(null); };
+    x.send();
+  } catch (e) { cb(null); }
+}
+loadBuf(CONFIG.adhanFile, function (b) {
+  if (b) { buf = b; return; }
+  loadBuf(CONFIG.fallbackFile, function (b2) { buf = b2; });
+});
 var unlocked = false, played = {}, bannerTimer = null;
 function unlock() {
+  if (ctx) {
+    try {
+      var s = ctx.createBufferSource();
+      s.buffer = ctx.createBuffer(1, 1, 22050);
+      s.connect(ctx.destination);
+      if (s.start) s.start(0); else s.noteOn(0);
+      if (ctx.resume) ctx.resume();
+    } catch (e) {}
+  }
   try { audio.volume = 0; var r = audio.play(); if (r && r.then) r.then(function(){},function(){});
     setTimeout(function () { audio.pause(); audio.currentTime = 0; audio.volume = 1; }, 300);
   } catch (e) {}
@@ -227,18 +268,33 @@ function unlock() {
 $("tap").addEventListener("touchend", unlock, false);
 $("tap").addEventListener("click", unlock, false);
 function stopAdhan() {
+  if (src) { try { if (src.stop) src.stop(0); else src.noteOff(0); } catch (e) {} src = null; }
   try { audio.pause(); audio.currentTime = 0; } catch (e) {}
   $("banner").style.display = "none";
 }
 $("banner").addEventListener("touchend", stopAdhan, false);
 $("banner").addEventListener("click", stopAdhan, false);
+function playSound() {
+  if (ctx && buf) {
+    try {
+      if (ctx.resume) ctx.resume();
+      if (src) { try { src.stop(0); } catch (e) {} }
+      src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      if (src.start) src.start(0); else src.noteOn(0);
+      return "webaudio";
+    } catch (e) {}
+  }
+  try { audio.currentTime = 0; audio.play(); } catch (e) {}
+  return "html";
+}
 function adhan(key) {
   $("banner").innerHTML = "حان الآن موعد صلاة " + PNAMES[key];
   $("banner").style.display = "block";
-  $("wrap").style.opacity = "1";
   if (bannerTimer) clearTimeout(bannerTimer);
   bannerTimer = setTimeout(function () { $("banner").style.display = "none"; }, 5 * 60000);
-  if (unlocked) { try { audio.currentTime = 0; audio.play(); } catch (e) {} }
+  if (unlocked) playSound();
 }
 function checkAdhan(nowMin, dayKey) {
   for (var i = 0; i < CONFIG.adhanFor.length; i++) {
