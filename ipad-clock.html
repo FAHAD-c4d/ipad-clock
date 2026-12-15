@@ -23,9 +23,13 @@
   #weather .now { font-size: 54px; font-weight: 300; }
   #weather .desc { font-size: 22px; color: #9ec9ff; direction: rtl; text-align: left; }
   #weather .hl { font-size: 18px; color: #8a8a8a; }
-  #clock { height: 34%; text-align: center; direction: ltr; }
-  #time { font-size: 170px; font-weight: 200; letter-spacing: 2px; line-height: 1; }
-  #sec { font-size: 50px; color: #666; margin-left: 10px; }
+  #clock { height: 42%; direction: ltr; -webkit-box-pack: justify; -webkit-justify-content: space-between; justify-content: space-between; padding: 0 10px; }
+  #cd { text-align: center; direction: rtl; color: #f5a03a; }
+  #cdl { font-size: 42px; }
+  #cdv { font-size: 150px; font-weight: 200; line-height: 1.05; direction: ltr; }
+  #cdu { font-size: 30px; color: #c98530; }
+  #time { font-size: 205px; font-weight: 200; letter-spacing: 2px; line-height: 1; }
+  #sec { font-size: 46px; color: #666; margin-left: 6px; }
   #ampm { font-size: 34px; color: #888; margin-left: 8px; }
   #next { text-align: center; font-size: 26px; color: #c9a96b; margin: 4px 0 14px; }
   #prayers { height: 17%; direction: rtl; }
@@ -55,10 +59,10 @@
     <div id="dates"><div class="greg" id="greg"></div><div class="hijri" id="hijri"></div></div>
     <div id="weather"><div class="now" id="wnow">--°</div><div class="desc" id="wdesc"></div><div class="hl" id="whl"></div></div>
   </div>
-  <div id="clock" class="row" style="-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;">
+  <div id="clock" class="row">
     <div><span id="time">--:--</span><span id="sec"></span><span id="ampm"></span></div>
+    <div id="cd"><div id="cdl"></div><div id="cdv"></div><div id="cdu"></div></div>
   </div>
-  <div id="next"></div>
   <div id="prayers" class="row"></div>
   <div id="surahs" class="row"></div>
 </div>
@@ -508,7 +512,9 @@ function render() {
   if (current === null) current = "isha";
   var left = nextMin * 60 - nowSec;
   var lh = Math.floor(left / 3600), lm = Math.floor((left % 3600) / 60);
-  $("next").innerHTML = "باقي على " + PNAMES[next] + ": " + (lh > 0 ? lh + " س " : "") + lm + " د";
+  $("cdl").innerHTML = "باقي على " + PNAMES[next];
+  if (lh > 0) { $("cdv").innerHTML = lh + ":" + pad(lm); $("cdu").innerHTML = "ساعة"; }
+  else { $("cdv").innerHTML = lm; $("cdu").innerHTML = "دقيقة"; }
   for (var q = 0; q < PORDER.length; q++) {
     var el = $("p_" + PORDER[q]);
     if (el) el.className = "p" + (PORDER[q] === next ? " on" : "");
