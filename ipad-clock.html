@@ -50,10 +50,14 @@
     color: #f3c17e; font-size: 34px; text-align: center; padding-top: 40%; z-index: 9; }
   #tap small { display: block; color: #e9ddd2; font-size: 20px; margin-top: 12px; }
   .sb { font-size: 24px; color: #2b1f18; background: #ebcdaa; border: 0;
-    border-radius: 30px; padding: 12px 30px; text-align: center; margin: 0 8px; min-width: 190px; }
+    border-radius: 30px; padding: 12px 30px; text-align: center; margin: 0; min-width: 190px; }
   .sb.on { background: #e9a95f; color: #2b1f18; }
   .sb small { display: block; font-size: 14px; color: #5a4436; margin-top: 2px; }
   .sb.on small { color: #3a2a20; }
+  .sg { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-box-align: center; -webkit-align-items: center; align-items: center; margin: 0 8px; }
+  .ss { display: none; width: 66px; height: 66px; line-height: 66px; border-radius: 33px; text-align: center;
+    font-size: 26px; color: #f6eee6; background: rgba(62,46,38,0.75); margin-right: 10px; }
+  .ss small { display: none; }
   #banner { display: none; position: absolute; left: 0; right: 0; top: 38%; text-align: center;
     font-size: 64px; color: #3a2a20; background: rgba(233,180,121,0.96); padding: 30px 0; z-index: 8; }
 </style>
@@ -320,6 +324,22 @@ function qLabel(i, on, msg) {
   if (!el) return;
   el.className = "sb" + (on ? " on" : "");
   el.innerHTML = (on ? "❚❚ " : "▶ ") + sr.name + "<small>" + (msg || sr.reciter) + "</small>";
+  var st = $("ss_" + i);
+  if (st) st.style.display = (on || qHasPos(i)) ? "block" : "none";
+}
+function qHasPos(i) {
+  if (CONFIG.surahs[i].parts && ctx) {
+    try { return !!localStorage.getItem("pos_" + i); } catch (e) { return false; }
+  }
+  return !!(quran && qCur === i && quran.currentTime > 0);
+}
+/* زر الإيقاف: يوقف السورة ويرجعها من البداية */
+function onStopSurah(i, ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  if (qCur === i && qPlaying) qStop();
+  try { localStorage.removeItem("pos_" + i); } catch (e) {}
+  if (quran && qCur === i) { try { quran.pause(); quran.currentTime = 0; } catch (e) {} quran = null; }
+  qLabel(i, false);
 }
 function mmss(t) { t = Math.floor(t); var h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60;
   return (h ? h + ":" + pad(m) : m) + ":" + pad(x); }
@@ -450,7 +470,8 @@ function onSurah(i, ev) {
 }
 (function buildSurahs() {
   var box = $("surahs"), html = "";
-  for (var i = 0; i < CONFIG.surahs.length; i++) html += '<div class="sb" id="sb_' + i + '"></div>';
+  for (var i = 0; i < CONFIG.surahs.length; i++)
+    html += '<div class="sg"><div class="sb" id="sb_' + i + '"></div><div class="ss" id="ss_' + i + '">■</div></div>';
   box.innerHTML = html;
   for (var j = 0; j < CONFIG.surahs.length; j++) {
     qLabel(j, false);
@@ -458,6 +479,9 @@ function onSurah(i, ev) {
       var el = $("sb_" + k);
       el.addEventListener("touchend", function (e) { onSurah(k, e); }, false);
       el.addEventListener("click", function (e) { if (!("ontouchend" in window)) onSurah(k, e); }, false);
+      var st = $("ss_" + k);
+      st.addEventListener("touchend", function (e) { onStopSurah(k, e); }, false);
+      st.addEventListener("click", function (e) { if (!("ontouchend" in window)) onStopSurah(k, e); }, false);
     })(j);
   }
 })();
@@ -520,7 +544,8 @@ function render() {
   var lh = Math.floor(left / 3600), lm = Math.floor((left % 3600) / 60);
   $("cdl").innerHTML = "باقي على " + PNAMES[next];
   if (lh > 0) { $("cdv").innerHTML = lh + ":" + pad(lm); $("cdu").innerHTML = "ساعة"; }
-  else { $("cdv").innerHTML = lm; $("cdu").innerHTML = "دقيقة"; }
+  else if (left >= 60) { $("cdv").innerHTML = lm; $("cdu").innerHTML = "دقيقة"; }
+  else { $("cdv").innerHTML = left; $("cdu").innerHTML = "ثانية"; }
   for (var q = 0; q < PORDER.length; q++) {
     var el = $("p_" + PORDER[q]);
     if (el) el.className = "p" + (PORDER[q] === next ? " on" : "");
