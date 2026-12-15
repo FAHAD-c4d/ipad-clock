@@ -58,6 +58,14 @@
   .ss { display: none; width: 66px; height: 66px; line-height: 66px; border-radius: 33px; text-align: center;
     font-size: 26px; color: #f6eee6; background: rgba(62,46,38,0.75); margin-right: 10px; }
   .ss small { display: none; }
+  #iq { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 7;
+    background: rgba(34,24,19,0.62); text-align: center; color: #f6eee6; }
+  #iqn { font-size: 50px; margin-top: 9%; color: #f3c58d; }
+  #iql { font-size: 72px; margin-top: 10px; }
+  #iqv { font-size: 260px; font-weight: 600; color: #f3c17e; line-height: 1.1; direction: ltr;
+    text-shadow: 0 4px 14px rgba(20,12,8,0.45); }
+  #iqu { font-size: 42px; }
+  #iqh { font-size: 22px; color: #d9c8b8; margin-top: 26px; }
   #banner { display: none; position: absolute; left: 0; right: 0; top: 38%; text-align: center;
     font-size: 64px; color: #3a2a20; background: rgba(233,180,121,0.96); padding: 30px 0; z-index: 8; }
 </style>
@@ -76,6 +84,7 @@
   <div id="surahs" class="row"></div>
 </div>
 <div id="dim"></div>
+<div id="iq"><div id="iqn"></div><div id="iql">باقي على الإقامة</div><div id="iqv"></div><div id="iqu"></div><div id="iqh"></div></div>
 <div id="banner"></div>
 <div id="tap">اضغط هنا لتفعيل صوت الأذان 🔊<small>مرة وحدة بعد كل فتح للصفحة</small></div>
 
@@ -92,6 +101,9 @@ var CONFIG = {
   adhanFile: "adhan.mp3",        // ملف الأذان (ارفعه بنفس المجلد)
   fallbackFile: "chime.mp3",     // تنبيه بديل لو ملف الأذان مو موجود
   adhanFor: ["fajr","dhuhr","asr","maghrib","isha"],
+  // المدة بين الأذان والإقامة بالدقائق (عدّلها على مسجدك)
+  iqama: { fajr: 25, dhuhr: 20, asr: 20, maghrib: 10, isha: 20 },
+  iqamaBlur: true,               // false لو صارت الشاشة بطيئة
   // أزرار السور (تحتاج إنترنت). لإضافة سورة جديدة انسخ سطر وعدّل الاسم والرابط.
   surahs: [
     // parts = ملفات محفوظة على الآيباد تشتغل بدون نت (المجلد + عدد الأجزاء)
@@ -302,6 +314,12 @@ function stopAdhan() {
 }
 $("banner").addEventListener("touchend", stopAdhan, false);
 $("banner").addEventListener("click", stopAdhan, false);
+$("iq").addEventListener("touchend", function (e) { stopAdhanSound(); }, false);
+$("iq").addEventListener("click", function (e) { stopAdhanSound(); }, false);
+function stopAdhanSound() {
+  if (src) { try { if (src.stop) src.stop(0); else src.noteOff(0); } catch (e) {} src = null; }
+  try { audio.pause(); audio.currentTime = 0; } catch (e) {}
+}
 function playSound() {
   if (ctx && buf) {
     try {
@@ -488,11 +506,33 @@ function onSurah(i, ev) {
 
 function adhan(key) {
   if (qPlaying) qStop();
-  $("banner").innerHTML = "حان الآن موعد صلاة " + PNAMES[key];
-  $("banner").style.display = "block";
-  if (bannerTimer) clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(function () { $("banner").style.display = "none"; }, 5 * 60000);
   if (unlocked) playSound();
+}
+/* ---------- العد التنازلي للإقامة ---------- */
+var iqOn = false;
+function updateIqama(nowSec) {
+  var act = null, rem = 0;
+  for (var i = 0; i < CONFIG.adhanFor.length; i++) {
+    var k = CONFIG.adhanFor[i], mins = CONFIG.iqama[k];
+    if (!mins) continue;
+    var st = cache.times[k] * 60, en = st + mins * 60;
+    if (nowSec >= st && nowSec < en) { act = k; rem = en - nowSec; }
+  }
+  if (act) {
+    if (!iqOn) {
+      iqOn = true;
+      $("iq").style.display = "block";
+      if (CONFIG.iqamaBlur) { $("wrap").style.webkitFilter = "blur(12px)"; $("wrap").style.filter = "blur(12px)"; }
+    }
+    $("iqn").innerHTML = "صلاة " + PNAMES[act];
+    if (rem >= 60) { $("iqv").innerHTML = Math.floor(rem / 60) + ":" + pad(rem % 60); $("iqu").innerHTML = "دقيقة"; }
+    else { $("iqv").innerHTML = rem; $("iqu").innerHTML = "ثانية"; }
+    $("iqh").innerHTML = "اضغط على الشاشة لإيقاف صوت الأذان";
+  } else if (iqOn) {
+    iqOn = false;
+    $("iq").style.display = "none";
+    $("wrap").style.webkitFilter = ""; $("wrap").style.filter = "";
+  }
 }
 function checkAdhan(nowMin, dayKey) {
   for (var i = 0; i < CONFIG.adhanFor.length; i++) {
@@ -552,6 +592,7 @@ function render() {
   }
 
   checkAdhan(nowMin, cache.key);
+  updateIqama(nowSec);
 
   // تخفيف الإضاءة بالليل + تحريك بسيط لحماية الشاشة
   var night = CONFIG.dimFrom > CONFIG.dimTo ? (hh >= CONFIG.dimFrom || hh < CONFIG.dimTo)
