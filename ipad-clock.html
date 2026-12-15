@@ -58,6 +58,14 @@
   .ss { display: none; width: 66px; height: 66px; line-height: 66px; border-radius: 33px; text-align: center;
     font-size: 26px; color: #f6eee6; background: rgba(62,46,38,0.75); margin-right: 10px; }
   .ss small { display: none; }
+  .lv { font-size: 24px; color: #f6eee6; background: rgba(62,46,38,0.8); border-radius: 30px;
+    padding: 12px 30px; text-align: center; min-width: 170px; margin: 0 8px; }
+  .lv small { display: block; font-size: 14px; color: #f3c58d; margin-top: 2px; }
+  #tv { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: #000; z-index: 6; }
+  #tvv { width: 100%; height: 100%; background: #000; }
+  #tvx { position: absolute; top: 18px; left: 18px; width: 70px; height: 70px; line-height: 70px; border-radius: 35px;
+    text-align: center; font-size: 34px; color: #f6eee6; background: rgba(62,46,38,0.85); z-index: 2; }
+  #tvm { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font-size: 30px; color: #f3c58d; }
   #iq { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 7;
     background: rgba(34,24,19,0.62); text-align: center; color: #f6eee6; }
   #iqn { font-size: 50px; margin-top: 9%; color: #f3c58d; }
@@ -83,6 +91,7 @@
   <div id="prayers" class="row"></div>
   <div id="surahs" class="row"></div>
 </div>
+<div id="tv"><video id="tvv" playsinline webkit-playsinline></video><div id="tvm"></div><div id="tvx">✕</div></div>
 <div id="dim"></div>
 <div id="iq"><div id="iqn"></div><div id="iql">باقي على الإقامة</div><div id="iqv"></div><div id="iqu"></div><div id="iqh"></div></div>
 <div id="banner"></div>
@@ -102,6 +111,10 @@ var CONFIG = {
   fallbackFile: "chime.mp3",     // تنبيه بديل لو ملف الأذان مو موجود
   adhanFor: ["fajr","dhuhr","asr","maghrib","isha"],
   // المدة بين الأذان والإقامة بالدقائق (عدّلها على مسجدك)
+  // قنوات بث مباشر (تحتاج إنترنت)
+  live: [
+    { name: "قناة مكة", sub: "بث مباشر", url: "https://win.holol.com/live/quran/playlist.m3u8" }
+  ],
   iqama: { fajr: 25, dhuhr: 20, asr: 20, maghrib: 10, isha: 20 },
   iqamaBlur: true,               // false لو صارت الشاشة بطيئة
   // أزرار السور (تحتاج إنترنت). لإضافة سورة جديدة انسخ سطر وعدّل الاسم والرابط.
@@ -482,6 +495,7 @@ function qStart(i, fresh) {
 }
 function onSurah(i, ev) {
   if (ev && ev.preventDefault) ev.preventDefault();
+  if (tvOn) tvClose();
   if (!unlocked) unlock();
   if (qCur === i && qPlaying) { qStop(); return; }
   qStart(i, qCur !== i && !usesParts(i));
@@ -504,7 +518,44 @@ function onSurah(i, ev) {
   }
 })();
 
+/* ---------- البث المباشر ---------- */
+var tvOn = false;
+function tvOpen(i, ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  if (!unlocked) unlock();
+  if (qPlaying) qStop();
+  var ch = CONFIG.live[i], v = $("tvv");
+  $("tv").style.display = "block"; tvOn = true;
+  $("tvm").innerHTML = "جاري تشغيل " + ch.name + "...";
+  v.onplaying = function () { $("tvm").innerHTML = ""; };
+  v.onerror = function () { $("tvm").innerHTML = "ما قدرت أشغّل البث، تأكد من الإنترنت"; };
+  v.src = ch.url;
+  try { v.load(); var r = v.play(); if (r && r.then) r.then(function(){}, function(){}); } catch (e) {}
+}
+function tvClose(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  var v = $("tvv");
+  try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
+  $("tv").style.display = "none"; tvOn = false;
+}
+$("tvx").addEventListener("touchend", tvClose, false);
+$("tvx").addEventListener("click", function (e) { if (!("ontouchend" in window)) tvClose(e); }, false);
+(function buildLive() {
+  var box = $("surahs");
+  for (var i = 0; i < CONFIG.live.length; i++) {
+    var d = document.createElement("div");
+    d.className = "lv"; d.id = "lv_" + i;
+    d.innerHTML = "● " + CONFIG.live[i].name + "<small>" + CONFIG.live[i].sub + "</small>";
+    box.appendChild(d);
+    (function (k) {
+      d.addEventListener("touchend", function (e) { tvOpen(k, e); }, false);
+      d.addEventListener("click", function (e) { if (!("ontouchend" in window)) tvOpen(k, e); }, false);
+    })(i);
+  }
+})();
+
 function adhan(key) {
+  if (tvOn) tvClose();
   if (qPlaying) qStop();
   if (unlocked) playSound();
 }
