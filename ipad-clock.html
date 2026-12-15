@@ -35,6 +35,11 @@
   .p .t { font-size: 34px; margin-top: 4px; direction: ltr; }
   .p.on { background: #2a2214; }
   .p.on .n, .p.on .t { color: #f0c36b; }
+  #tap { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85);
+    color: #f0c36b; font-size: 34px; text-align: center; padding-top: 40%; z-index: 9; }
+  #tap small { display: block; color: #888; font-size: 20px; margin-top: 12px; }
+  #banner { display: none; position: absolute; left: 0; right: 0; top: 38%; text-align: center;
+    font-size: 64px; color: #f0c36b; background: rgba(0,0,0,0.9); padding: 30px 0; z-index: 8; }
 </style>
 </head>
 <body>
@@ -49,6 +54,8 @@
   <div id="next"></div>
   <div id="prayers" class="row"></div>
 </div>
+<div id="banner"></div>
+<div id="tap">اضغط هنا لتفعيل صوت الأذان 🔊<small>مرة وحدة بعد كل فتح للصفحة</small></div>
 
 <script>
 /* ===================== الإعدادات ===================== */
@@ -60,6 +67,9 @@ var CONFIG = {
   // تعديل بالدقائق لو اختلف وقت عن تقويم الأوقاف
   offsets: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
   hijriAdjust: 0,                // +1 أو -1 لو التاريخ الهجري مختلف يوم
+  adhanFile: "adhan.mp3",        // ملف الأذان (ارفعه بنفس المجلد)
+  fallbackFile: "chime.mp3",     // تنبيه بديل لو ملف الأذان مو موجود
+  adhanFor: ["fajr","dhuhr","asr","maghrib","isha"],
   use12h: true,
   dimFrom: 23, dimTo: 6,         // تخفيف الإضاءة بالليل
   weatherEveryMin: 30
@@ -197,6 +207,46 @@ function loadWeather() {
   } catch (e) {}
 }
 
+/* ---------- الأذان ---------- */
+var audio = new Audio(CONFIG.adhanFile);
+audio.preload = "auto";
+var usedFallback = false;
+audio.onerror = function () {
+  if (usedFallback) return;
+  usedFallback = true;
+  audio.src = CONFIG.fallbackFile; audio.load();
+};
+var unlocked = false, played = {}, bannerTimer = null;
+function unlock() {
+  try { audio.volume = 0; var r = audio.play(); if (r && r.then) r.then(function(){},function(){});
+    setTimeout(function () { audio.pause(); audio.currentTime = 0; audio.volume = 1; }, 300);
+  } catch (e) {}
+  unlocked = true;
+  $("tap").style.display = "none";
+}
+$("tap").addEventListener("touchend", unlock, false);
+$("tap").addEventListener("click", unlock, false);
+function stopAdhan() {
+  try { audio.pause(); audio.currentTime = 0; } catch (e) {}
+  $("banner").style.display = "none";
+}
+$("banner").addEventListener("touchend", stopAdhan, false);
+$("banner").addEventListener("click", stopAdhan, false);
+function adhan(key) {
+  $("banner").innerHTML = "حان الآن موعد صلاة " + PNAMES[key];
+  $("banner").style.display = "block";
+  $("wrap").style.opacity = "1";
+  if (bannerTimer) clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(function () { $("banner").style.display = "none"; }, 5 * 60000);
+  if (unlocked) { try { audio.currentTime = 0; audio.play(); } catch (e) {} }
+}
+function checkAdhan(nowMin, dayKey) {
+  for (var i = 0; i < CONFIG.adhanFor.length; i++) {
+    var k = CONFIG.adhanFor[i], id = dayKey + k;
+    if (cache.times[k] === nowMin && !played[id]) { played[id] = true; adhan(k); }
+  }
+}
+
 /* ---------- العرض ---------- */
 var cache = { key: "", times: null };
 function render() {
@@ -244,6 +294,8 @@ function render() {
     if (el) el.className = "p" + (PORDER[q] === next ? " on" : "");
   }
 
+  checkAdhan(nowMin, cache.key);
+
   // تخفيف الإضاءة بالليل + تحريك بسيط لحماية الشاشة
   var night = CONFIG.dimFrom > CONFIG.dimTo ? (hh >= CONFIG.dimFrom || hh < CONFIG.dimTo)
                                            : (hh >= CONFIG.dimFrom && hh < CONFIG.dimTo);
@@ -259,8 +311,6 @@ render();
 setInterval(render, 1000);
 loadWeather();
 setInterval(loadWeather, CONFIG.weatherEveryMin * 60000);
-// إعادة تحميل الصفحة يومياً الساعة 3 الفجر لتفادي أي تعليق
-setInterval(function () { var n = kwNow(); if (n.getHours() === 3 && n.getMinutes() === 0 && n.getSeconds() < 2) location.reload(); }, 1000);
 </script>
 </body>
 </html>
