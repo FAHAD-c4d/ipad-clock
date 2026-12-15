@@ -16,19 +16,21 @@
   .row { display: -webkit-box; display: -webkit-flex; display: flex;
     -webkit-box-align: center; -webkit-align-items: center; align-items: center; }
   .between { -webkit-box-pack: justify; -webkit-justify-content: space-between; justify-content: space-between; }
-  #top { height: 22%; }
+  #top { height: 17%; }
   #dates .greg { font-size: 30px; color: #fff; }
   #dates .hijri { font-size: 24px; color: #c9a96b; margin-top: 6px; }
   #weather { text-align: left; direction: ltr; }
   #weather .now { font-size: 54px; font-weight: 300; }
   #weather .desc { font-size: 22px; color: #9ec9ff; direction: rtl; text-align: left; }
   #weather .hl { font-size: 18px; color: #8a8a8a; }
-  #clock { height: 46%; text-align: center; direction: ltr; }
-  #time { font-size: 190px; font-weight: 200; letter-spacing: 2px; line-height: 1; }
+  #clock { height: 34%; text-align: center; direction: ltr; }
+  #time { font-size: 170px; font-weight: 200; letter-spacing: 2px; line-height: 1; }
   #sec { font-size: 50px; color: #666; margin-left: 10px; }
   #ampm { font-size: 34px; color: #888; margin-left: 8px; }
   #next { text-align: center; font-size: 26px; color: #c9a96b; margin: 4px 0 14px; }
-  #prayers { height: 18%; direction: rtl; }
+  #prayers { height: 17%; direction: rtl; }
+  #surahs { position: absolute; left: 30px; right: 30px; bottom: 22px; height: 12%; direction: rtl;
+    -webkit-box-pack: center; -webkit-justify-content: center; justify-content: center; }
   .p { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; text-align: center; margin: 0 6px;
     padding: 12px 0; border-radius: 14px; background: #111; }
   .p .n { font-size: 22px; color: #aaa; }
@@ -38,6 +40,11 @@
   #tap { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85);
     color: #f0c36b; font-size: 34px; text-align: center; padding-top: 40%; z-index: 9; }
   #tap small { display: block; color: #888; font-size: 20px; margin-top: 12px; }
+  .sb { font-size: 24px; color: #f0c36b; background: #1a1510; border: 1px solid #5a4a2a;
+    border-radius: 30px; padding: 12px 30px; text-align: center; margin: 0 8px; min-width: 190px; }
+  .sb.on { background: #f0c36b; color: #000; }
+  .sb small { display: block; font-size: 14px; color: #888; margin-top: 2px; }
+  .sb.on small { color: #333; }
   #banner { display: none; position: absolute; left: 0; right: 0; top: 38%; text-align: center;
     font-size: 64px; color: #f0c36b; background: rgba(0,0,0,0.9); padding: 30px 0; z-index: 8; }
 </style>
@@ -53,6 +60,7 @@
   </div>
   <div id="next"></div>
   <div id="prayers" class="row"></div>
+  <div id="surahs" class="row"></div>
 </div>
 <div id="banner"></div>
 <div id="tap">اضغط هنا لتفعيل صوت الأذان 🔊<small>مرة وحدة بعد كل فتح للصفحة</small></div>
@@ -60,7 +68,7 @@
 <script>
 /* ===================== الإعدادات ===================== */
 var CONFIG = {
-  lat: 29.3759, lng: 47.9774,   // مدينة الكويت
+  lat: 29.2935, lng: 47.9050,   // العارضية - الكويت
   tz: 3,                         // توقيت الكويت +3
   fajrAngle: 18, ishaAngle: 17.5, // طريقة وزارة الأوقاف الكويتية
   asrFactor: 1,                  // 1 = الجمهور (الشافعي)
@@ -70,6 +78,12 @@ var CONFIG = {
   adhanFile: "adhan.mp3",        // ملف الأذان (ارفعه بنفس المجلد)
   fallbackFile: "chime.mp3",     // تنبيه بديل لو ملف الأذان مو موجود
   adhanFor: ["fajr","dhuhr","asr","maghrib","isha"],
+  // أزرار السور (تحتاج إنترنت). لإضافة سورة جديدة انسخ سطر وعدّل الاسم والرابط.
+  surahs: [
+    // parts = ملفات محفوظة على الآيباد تشتغل بدون نت (المجلد + عدد الأجزاء)
+    { name: "سورة البقرة", reciter: "علي جابر", parts: { prefix: "baqarah/b", count: 47 },
+      url: "https://server11.mp3quran.net/a_jbr/002.mp3" }
+  ],
   use12h: true,
   dimFrom: 23, dimTo: 6,         // تخفيف الإضاءة بالليل
   weatherEveryMin: 30
@@ -289,7 +303,157 @@ function playSound() {
   try { audio.currentTime = 0; audio.play(); } catch (e) {}
   return "html";
 }
+/* ---------- أزرار السور ---------- */
+var quran = null, qCur = -1, qPlaying = false, qTried = 0;
+function qLabel(i, on, msg) {
+  var sr = CONFIG.surahs[i], el = $("sb_" + i);
+  if (!el) return;
+  el.className = "sb" + (on ? " on" : "");
+  el.innerHTML = (on ? "❚❚ " : "▶ ") + sr.name + "<small>" + (msg || sr.reciter) + "</small>";
+}
+function mmss(t) { t = Math.floor(t); var h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60;
+  return (h ? h + ":" + pad(m) : m) + ":" + pad(x); }
+
+/* مشغّل الأجزاء (بدون نت) عن طريق Web Audio */
+var P = { i: 0, gen: 0, cur: null, next: null, t0: 0, off: 0, partStart: 0, timer: null, ui: null };
+function partUrl(sr, k) { var n = "" + k; while (n.length < 3) n = "0" + n; return sr.parts.prefix + n + ".mp3"; }
+function loadPart(sr, k, gen, cb) {
+  if (k >= sr.parts.count) { cb(null); return; }
+  var x = new XMLHttpRequest();
+  x.open("GET", partUrl(sr, k), true);
+  x.responseType = "arraybuffer";
+  x.onload = function () {
+    if (gen !== P.gen) return;
+    if ((x.status === 200 || x.status === 0) && x.response && x.response.byteLength > 1000) {
+      ctx.decodeAudioData(x.response, function (b) { if (gen === P.gen) cb(b); }, function () { cb(null); });
+    } else cb(null);
+  };
+  x.onerror = function () { if (gen === P.gen) cb(null); };
+  x.send();
+}
+function partSrc(buf, when, offset) {
+  var s = ctx.createBufferSource();
+  s.buffer = buf; s.connect(ctx.destination);
+  if (s.start) s.start(when, offset || 0); else s.noteGrainOn(when, offset || 0, buf.duration - (offset || 0));
+  return s;
+}
+function partsStop(save) {
+  var sr = CONFIG.surahs[qCur];
+  if (save && sr && P.cur) {
+    var pos = Math.max(0, ctx.currentTime - P.t0) + P.off;
+    try { localStorage.setItem("pos_" + qCur, JSON.stringify({ i: P.i, t: pos })); } catch (e) {}
+  }
+  P.gen++;
+  if (P.cur) { try { P.cur.stop(0); } catch (e) {} P.cur = null; }
+  if (P.next) { try { P.next.src.stop(0); } catch (e) {} P.next = null; }
+  if (P.timer) { clearTimeout(P.timer); P.timer = null; }
+  if (P.ui) { clearInterval(P.ui); P.ui = null; }
+}
+function partsPlayFrom(qi, k, offset) {
+  var sr = CONFIG.surahs[qi], gen = ++P.gen;
+  qLabel(qi, true, "جاري التحميل...");
+  loadPart(sr, k, gen, function (buf) {
+    if (!buf) { qPlaying = false; qLabel(qi, false, "الملف غير محفوظ"); return; }
+    if (offset >= buf.duration) offset = 0;
+    if (ctx.resume) ctx.resume();
+    P.i = k; P.off = offset; P.t0 = ctx.currentTime + 0.05;
+    P.cur = partSrc(buf, P.t0, offset);
+    var endAt = P.t0 + buf.duration - offset;
+    partsQueue(qi, k + 1, endAt, gen);
+    if (!P.ui) P.ui = setInterval(function () { partsUi(qi); }, 1000);
+  });
+}
+function partsQueue(qi, k, at, gen) {
+  var sr = CONFIG.surahs[qi];
+  if (k >= sr.parts.count) {
+    P.timer = setTimeout(function () { if (gen !== P.gen) return; partsStop(false);
+      try { localStorage.removeItem("pos_" + qi); } catch (e) {}
+      qPlaying = false; qLabel(qi, false); }, Math.max(0, (at - ctx.currentTime) * 1000) + 200);
+    return;
+  }
+  loadPart(sr, k, gen, function (buf) {
+    if (!buf) { P.timer = setTimeout(function () { if (gen === P.gen) { qPlaying = false; qLabel(qi, false, "الملف غير محفوظ"); } }, Math.max(0, (at - ctx.currentTime) * 1000)); return; }
+    var when = Math.max(at, ctx.currentTime + 0.02);
+    P.next = { src: partSrc(buf, when, 0), at: when, dur: buf.duration, k: k };
+    P.timer = setTimeout(function () {
+      if (gen !== P.gen) return;
+      var n = P.next; P.next = null;
+      P.cur = n.src; P.i = n.k; P.off = 0; P.t0 = n.at;
+      partsQueue(qi, n.k + 1, n.at + n.dur, gen);
+    }, Math.max(0, (when - ctx.currentTime) * 1000) + 50);
+  });
+}
+var partStarts = {};
+function partsUi(qi) {
+  if (!qPlaying || qCur !== qi) return;
+  var pos = Math.max(0, ctx.currentTime - P.t0) + P.off;
+  qLabel(qi, true, "الجزء " + (P.i + 1) + " من " + CONFIG.surahs[qi].parts.count);
+}
+
+/* مشغّل البث العادي (يحتاج نت) */
+function qPlay() {
+  try { var r = quran.play(); if (r && r.then) r.then(function(){}, function(){}); } catch (e) {}
+}
+function qUrls(i) {
+  var u = CONFIG.surahs[i].url;
+  return u.indexOf("https://") === 0 ? [u, "http://" + u.substring(8)] : [u];
+}
+function streamStart(i) {
+  qTried = 0;
+  var urls = qUrls(i);
+  quran = new Audio(urls[0]);
+  quran.onerror = function () {
+    qTried++;
+    if (qTried < urls.length) { quran.src = urls[qTried]; quran.load(); qPlay(); }
+    else { qPlaying = false; qLabel(i, false, "تحتاج إنترنت"); }
+  };
+  quran.onended = function () { qPlaying = false; qLabel(i, false); };
+  quran.onwaiting = function () { if (qPlaying) qLabel(i, true, "جاري التحميل..."); };
+  quran.onplaying = function () { qLabel(i, true); };
+  qLabel(i, true, "جاري التحميل...");
+  qPlay();
+}
+
+function usesParts(i) { return !!(CONFIG.surahs[i].parts && ctx); }
+function qStop() {
+  if (qCur >= 0 && usesParts(qCur)) partsStop(true);
+  if (quran) { try { quran.pause(); } catch (e) {} }
+  if (qCur >= 0) qLabel(qCur, false);
+  qPlaying = false;
+}
+function qStart(i, fresh) {
+  if (qPlaying) qStop();
+  qCur = i; qPlaying = true;
+  if (usesParts(i)) {
+    var k = 0, t = 0;
+    if (!fresh) { try { var sv = JSON.parse(localStorage.getItem("pos_" + i) || "null");
+      if (sv) { k = sv.i; t = sv.t; } } catch (e) {} }
+    partsPlayFrom(i, k, t);
+  } else if (quran && !fresh) { qLabel(i, true); qPlay(); }
+  else streamStart(i);
+}
+function onSurah(i, ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  if (!unlocked) unlock();
+  if (qCur === i && qPlaying) { qStop(); return; }
+  qStart(i, qCur !== i && !usesParts(i));
+}
+(function buildSurahs() {
+  var box = $("surahs"), html = "";
+  for (var i = 0; i < CONFIG.surahs.length; i++) html += '<div class="sb" id="sb_' + i + '"></div>';
+  box.innerHTML = html;
+  for (var j = 0; j < CONFIG.surahs.length; j++) {
+    qLabel(j, false);
+    (function (k) {
+      var el = $("sb_" + k);
+      el.addEventListener("touchend", function (e) { onSurah(k, e); }, false);
+      el.addEventListener("click", function (e) { if (!("ontouchend" in window)) onSurah(k, e); }, false);
+    })(j);
+  }
+})();
+
 function adhan(key) {
+  if (qPlaying) qStop();
   $("banner").innerHTML = "حان الآن موعد صلاة " + PNAMES[key];
   $("banner").style.display = "block";
   if (bannerTimer) clearTimeout(bannerTimer);
