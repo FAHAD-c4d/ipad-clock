@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="الساعة">
+<title>الساعة</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #000; color: #f2f2f2;
+    font-family: "Geeza Pro", "Helvetica Neue", Arial, sans-serif; overflow: hidden;
+    -webkit-user-select: none; -webkit-text-size-adjust: 100%; }
+  #wrap { position: absolute; top: 0; left: 0; right: 0; bottom: 0; padding: 22px 30px;
+    -webkit-transition: opacity 2s; transition: opacity 2s; }
+  .row { display: -webkit-box; display: -webkit-flex; display: flex;
+    -webkit-box-align: center; -webkit-align-items: center; align-items: center; }
+  .between { -webkit-box-pack: justify; -webkit-justify-content: space-between; justify-content: space-between; }
+  #top { height: 22%; }
+  #dates .greg { font-size: 30px; color: #fff; }
+  #dates .hijri { font-size: 24px; color: #c9a96b; margin-top: 6px; }
+  #weather { text-align: left; direction: ltr; }
+  #weather .now { font-size: 54px; font-weight: 300; }
+  #weather .desc { font-size: 22px; color: #9ec9ff; direction: rtl; text-align: left; }
+  #weather .hl { font-size: 18px; color: #8a8a8a; }
+  #clock { height: 46%; text-align: center; direction: ltr; }
+  #time { font-size: 190px; font-weight: 200; letter-spacing: 2px; line-height: 1; }
+  #sec { font-size: 50px; color: #666; margin-left: 10px; }
+  #ampm { font-size: 34px; color: #888; margin-left: 8px; }
+  #next { text-align: center; font-size: 26px; color: #c9a96b; margin: 4px 0 14px; }
+  #prayers { height: 18%; direction: rtl; }
+  .p { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; text-align: center; margin: 0 6px;
+    padding: 12px 0; border-radius: 14px; background: #111; }
+  .p .n { font-size: 22px; color: #aaa; }
+  .p .t { font-size: 34px; margin-top: 4px; direction: ltr; }
+  .p.on { background: #2a2214; }
+  .p.on .n, .p.on .t { color: #f0c36b; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="top" class="row between">
+    <div id="dates"><div class="greg" id="greg"></div><div class="hijri" id="hijri"></div></div>
+    <div id="weather"><div class="now" id="wnow">--°</div><div class="desc" id="wdesc"></div><div class="hl" id="whl"></div></div>
+  </div>
+  <div id="clock" class="row" style="-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;">
+    <div><span id="time">--:--</span><span id="sec"></span><span id="ampm"></span></div>
+  </div>
+  <div id="next"></div>
+  <div id="prayers" class="row"></div>
+</div>
+
+<script>
+/* ===================== الإعدادات ===================== */
+var CONFIG = {
+  lat: 29.3759, lng: 47.9774,   // مدينة الكويت
+  tz: 3,                         // توقيت الكويت +3
+  fajrAngle: 18, ishaAngle: 17.5, // طريقة وزارة الأوقاف الكويتية
+  asrFactor: 1,                  // 1 = الجمهور (الشافعي)
+  // تعديل بالدقائق لو اختلف وقت عن تقويم الأوقاف
+  offsets: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
+  hijriAdjust: 0,                // +1 أو -1 لو التاريخ الهجري مختلف يوم
+  use12h: true,
+  dimFrom: 23, dimTo: 6,         // تخفيف الإضاءة بالليل
+  weatherEveryMin: 30
+};
+/* ==================================================== */
+
+var DAYS = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+var GMONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+var HMONTHS = ["محرم","صفر","ربيع الأول","ربيع الآخر","جمادى الأولى","جمادى الآخرة","رجب","شعبان","رمضان","شوال","ذو القعدة","ذو الحجة"];
+var PNAMES = { fajr: "الفجر", sunrise: "الشروق", dhuhr: "الظهر", asr: "العصر", maghrib: "المغرب", isha: "العشاء" };
+var PORDER = ["fajr","sunrise","dhuhr","asr","maghrib","isha"];
+
+function $(id) { return document.getElementById(id); }
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+
+/* الوقت المحلي للكويت بغض النظر عن إعداد الجهاز */
+function kwNow() {
+  var d = new Date();
+  return new Date(d.getTime() + d.getTimezoneOffset() * 60000 + CONFIG.tz * 3600000);
+}
+
+/* ---------- حساب مواقيت الصلاة ---------- */
+var DR = Math.PI / 180;
+function dsin(d) { return Math.sin(d * DR); }
+function dcos(d) { return Math.cos(d * DR); }
+function dtan(d) { return Math.tan(d * DR); }
+function darcsin(x) { return Math.asin(x) / DR; }
+function darccos(x) { return Math.acos(x) / DR; }
+function darctan2(y, x) { return Math.atan2(y, x) / DR; }
+function darccot(x) { return Math.atan(1 / x) / DR; }
+function fixAngle(a) { a = a - 360 * Math.floor(a / 360); return a < 0 ? a + 360 : a; }
+function fixHour(a) { a = a - 24 * Math.floor(a / 24); return a < 0 ? a + 24 : a; }
+
+function julian(y, m, d) {
+  if (m <= 2) { y -= 1; m += 12; }
+  var A = Math.floor(y / 100), B = 2 - A + Math.floor(A / 4);
+  return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d + B - 1524.5;
+}
+function sunPos(jd) {
+  var D = jd - 2451545.0;
+  var g = fixAngle(357.529 + 0.98560028 * D);
+  var q = fixAngle(280.459 + 0.98564736 * D);
+  var L = fixAngle(q + 1.915 * dsin(g) + 0.020 * dsin(2 * g));
+  var e = 23.439 - 0.00000036 * D;
+  var RA = darctan2(dcos(e) * dsin(L), dcos(L)) / 15;
+  var eqt = q / 15 - fixHour(RA);
+  var decl = darcsin(dsin(e) * dsin(L));
+  return { decl: decl, eqt: eqt };
+}
+function prayerTimes(y, m, d) {
+  var jd = julian(y, m, d) - CONFIG.lng / (15 * 24);
+  function midDay(t) { var eqt = sunPos(jd + t).eqt; return fixHour(12 - eqt); }
+  function angleTime(angle, t, ccw) {
+    var decl = sunPos(jd + t).decl, noon = midDay(t);
+    var x = (-dsin(angle) - dsin(decl) * dsin(CONFIG.lat)) / (dcos(decl) * dcos(CONFIG.lat));
+    var tt = darccos(Math.max(-1, Math.min(1, x))) / 15;
+    return noon + (ccw ? -tt : tt);
+  }
+  function asrTime(f, t) {
+    var decl = sunPos(jd + t).decl;
+    var angle = -darccot(f + dtan(Math.abs(CONFIG.lat - decl)));
+    return angleTime(angle, t);
+  }
+  var t = { fajr: 5, sunrise: 6, dhuhr: 12, asr: 13, maghrib: 18, isha: 18 };
+  for (var i = 0; i < 2; i++) {
+    var p = {}; for (var k in t) p[k] = t[k] / 24;
+    t = {
+      fajr: angleTime(CONFIG.fajrAngle, p.fajr, true),
+      sunrise: angleTime(0.833, p.sunrise, true),
+      dhuhr: midDay(p.dhuhr),
+      asr: asrTime(CONFIG.asrFactor, p.asr),
+      maghrib: angleTime(0.833, p.maghrib),
+      isha: angleTime(CONFIG.ishaAngle, p.isha)
+    };
+  }
+  var out = {};
+  for (var key in t) {
+    var h = t[key] + CONFIG.tz - CONFIG.lng / 15 + CONFIG.offsets[key] / 60;
+    out[key] = Math.round(fixHour(h) * 60); // دقائق من منتصف الليل
+  }
+  return out;
+}
+function fmt(mins) {
+  var h = Math.floor(mins / 60) % 24, m = mins % 60;
+  if (!CONFIG.use12h) return pad(h) + ":" + pad(m);
+  var hh = h % 12; if (hh === 0) hh = 12;
+  return hh + ":" + pad(m);
+}
+
+/* ---------- التاريخ الهجري (الحساب الكويتي) ---------- */
+function hijri(date) {
+  var d = new Date(date.getTime() + CONFIG.hijriAdjust * 86400000);
+  var day = d.getDate(), month = d.getMonth(), year = d.getFullYear();
+  var m = month + 1, y = year;
+  if (m < 3) { y -= 1; m += 12; }
+  var a = Math.floor(y / 100.), b = 2 - a + Math.floor(a / 4.);
+  if (y < 1583) b = 0;
+  if (y === 1582) { if (m > 10) b = -10; if (m === 10) { b = 0; if (day > 4) b = -10; } }
+  var jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + b - 1524;
+  var iyear = 10631. / 30.;
+  var epochastro = 1948084, shift1 = 8.01 / 60.;
+  var z = jd - epochastro;
+  var cyc = Math.floor(z / 10631.);
+  z = z - 10631 * cyc;
+  var j = Math.floor((z - shift1) / iyear);
+  var iy = 30 * cyc + j;
+  z = z - Math.floor(j * iyear + shift1);
+  var im = Math.floor((z + 28.5001) / 29.5);
+  if (im === 13) im = 12;
+  var id = z - Math.floor(29.5001 * im - 29);
+  return { d: id, m: im - 1, y: iy };
+}
+
+/* ---------- الطقس (Open-Meteo بدون مفتاح) ---------- */
+var WCODES = { 0: "صحو", 1: "صحو غالباً", 2: "غائم جزئياً", 3: "غائم", 45: "ضباب", 48: "ضباب",
+  51: "رذاذ", 53: "رذاذ", 55: "رذاذ", 61: "مطر خفيف", 63: "مطر", 65: "مطر غزير",
+  80: "زخات مطر", 81: "زخات مطر", 82: "زخات قوية", 95: "عاصفة رعدية", 96: "عاصفة رعدية", 99: "عاصفة رعدية" };
+function loadWeather() {
+  var url = "https://api.open-meteo.com/v1/forecast?latitude=" + CONFIG.lat + "&longitude=" + CONFIG.lng +
+    "&current_weather=true&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FKuwait&forecast_days=1";
+  try {
+    var x = new XMLHttpRequest();
+    x.open("GET", url, true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      if (x.status !== 200) return;
+      try {
+        var j = JSON.parse(x.responseText), cw = j.current_weather;
+        $("wnow").innerHTML = Math.round(cw.temperature) + "°";
+        $("wdesc").innerHTML = (WCODES[cw.weathercode] || "") + " · رياح " + Math.round(cw.windspeed) + " كم/س";
+        $("whl").innerHTML = "↑ " + Math.round(j.daily.temperature_2m_max[0]) + "°   ↓ " + Math.round(j.daily.temperature_2m_min[0]) + "°";
+      } catch (e) {}
+    };
+    x.send();
+  } catch (e) {}
+}
+
+/* ---------- العرض ---------- */
+var cache = { key: "", times: null };
+function render() {
+  var n = kwNow();
+  var y = n.getFullYear(), mo = n.getMonth(), d = n.getDate();
+  var key = y + "-" + mo + "-" + d;
+  if (cache.key !== key) {
+    cache.key = key;
+    cache.times = prayerTimes(y, mo + 1, d);
+    cache.tomorrowFajr = (function () { var t = new Date(n.getTime() + 86400000);
+      return prayerTimes(t.getFullYear(), t.getMonth() + 1, t.getDate()).fajr; })();
+    $("greg").innerHTML = DAYS[n.getDay()] + "  " + d + " " + GMONTHS[mo] + " " + y;
+    var h = hijri(n);
+    $("hijri").innerHTML = h.d + " " + HMONTHS[h.m] + " " + h.y + " هـ";
+    var html = "";
+    for (var i = 0; i < PORDER.length; i++) {
+      var k = PORDER[i];
+      html += '<div class="p" id="p_' + k + '"><div class="n">' + PNAMES[k] + '</div><div class="t">' + fmt(cache.times[k]) + '</div></div>';
+    }
+    $("prayers").innerHTML = html;
+  }
+
+  var hh = n.getHours(), mm = n.getMinutes(), ss = n.getSeconds();
+  var dh = hh;
+  if (CONFIG.use12h) { dh = hh % 12; if (dh === 0) dh = 12; $("ampm").innerHTML = hh < 12 ? "ص" : "م"; }
+  $("time").innerHTML = dh + ":" + pad(mm);
+  $("sec").innerHTML = pad(ss);
+
+  // الصلاة القادمة والعد التنازلي
+  var nowMin = hh * 60 + mm, nowSec = nowMin * 60 + ss;
+  var next = null, nextMin = 0, current = null;
+  for (var j = 0; j < PORDER.length; j++) {
+    var key2 = PORDER[j], t = cache.times[key2];
+    if (key2 === "sunrise") continue;
+    if (t <= nowMin) current = key2;
+    if (next === null && t > nowMin) { next = key2; nextMin = t; }
+  }
+  if (next === null) { next = "fajr"; nextMin = cache.tomorrowFajr + 1440; }
+  if (current === null) current = "isha";
+  var left = nextMin * 60 - nowSec;
+  var lh = Math.floor(left / 3600), lm = Math.floor((left % 3600) / 60);
+  $("next").innerHTML = "باقي على " + PNAMES[next] + ": " + (lh > 0 ? lh + " س " : "") + lm + " د";
+  for (var q = 0; q < PORDER.length; q++) {
+    var el = $("p_" + PORDER[q]);
+    if (el) el.className = "p" + (PORDER[q] === next ? " on" : "");
+  }
+
+  // تخفيف الإضاءة بالليل + تحريك بسيط لحماية الشاشة
+  var night = CONFIG.dimFrom > CONFIG.dimTo ? (hh >= CONFIG.dimFrom || hh < CONFIG.dimTo)
+                                           : (hh >= CONFIG.dimFrom && hh < CONFIG.dimTo);
+  var w = $("wrap");
+  w.style.opacity = night ? "0.35" : "1";
+  if (ss === 0) {
+    var dx = (mm % 5) * 2 - 4, dy = (mm % 3) * 2 - 2;
+    w.style.webkitTransform = "translate(" + dx + "px," + dy + "px)";
+  }
+}
+
+render();
+setInterval(render, 1000);
+loadWeather();
+setInterval(loadWeather, CONFIG.weatherEveryMin * 60000);
+// إعادة تحميل الصفحة يومياً الساعة 3 الفجر لتفادي أي تعليق
+setInterval(function () { var n = kwNow(); if (n.getHours() === 3 && n.getMinutes() === 0 && n.getSeconds() < 2) location.reload(); }, 1000);
+</script>
+</body>
+</html>
